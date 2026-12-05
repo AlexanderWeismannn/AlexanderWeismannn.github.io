@@ -1,19 +1,36 @@
+import type { PropKind } from '@/engine/props';
 import type { SceneKind } from '@/engine/scenes';
 
 /**
  * All site copy lives here. Edit text without touching the components.
- * `dot` picks the palette colour (0–5) for the card's printed shadow.
- * `scene` picks the looping block formation behind the section (src/engine/scenes.ts).
- * `video` (screen scene only) is a muted, looping clip in /public, e.g. '/videos/otterfund.mp4'.
- *   Until the file exists, the screen shows a drawn placeholder.
+ * `dot` picks the palette blue (0 navy … 5 pale, see BLUES) for the heading's off-register second ink.
+ * `scene` picks the looping block formation behind the section (src/engine/scenes.ts). When two sections
+ *   in a row share a scene, its animals swim to their new place instead of morphing.
+ * `depth` is metres below the surface. Scrolling dives through these depths: the water darkens toward
+ *   black and the print turns into bioluminescent light (src/engine/depth.ts). Deep sections print light text.
+ * `prop` is the small block model on the descent line beside the section (src/engine/props.ts).
+ * Wrap a figure in braces ({7×}) to set it in the mono figure style.
  */
 export const HERO = {
-  scene: 'drift' as SceneKind,
-  kicker: 'Software engineer · New Brunswick, Canada',
+  scene: 'jelly' as SceneKind,
+  depth: 0,
+  /** The jellyfish sit right of the name; above 1 pushes them further right, clear of the big type. */
+  side: 1.12,
+  kicker: 'Full-stack engineer · Fredericton, Canada',
   name: ['Alexander', 'Weismann'],
-  lede: 'I build production systems end to end: backend services, background pipelines, React interfaces and tools that use LLMs. I studied computer science and media arts, which is why this site starts with a game.',
-  cue: 'Scroll for the story ↓',
+  lede: 'I build software end to end, from the interface people use to the pipelines and models running behind it.',
+  cue: 'Take a deep dive ↓',
 };
+
+export interface Item {
+  name: string;
+  href?: string;
+  /** A small mono line under the name: venue, school or stack. */
+  note?: string;
+  text?: string;
+  /** A small extra link under the text, such as a thesis repository. */
+  link?: { label: string; href: string };
+}
 
 export interface Chapter {
   id: string;
@@ -22,97 +39,177 @@ export interface Chapter {
   title: string;
   dot: number;
   scene: SceneKind;
-  video?: string;
+  depth: number;
+  prop: PropKind;
+  /** Dates, set under the depth in the left column. */
+  when?: string;
   body?: string;
   bullets?: string[];
-  chips?: string[];
-  items?: { name: string; href?: string; text: string }[];
+  /** Bullets in labelled groups, for long sections. */
+  groups?: { title: string; bullets: string[] }[];
+  items?: Item[];
+  /** Labelled one-line rows at the end, lined up with the items: languages, courses. */
+  details?: { label: string; text: string }[];
+  /** Short mono tags at the end: the stack. */
+  facts?: string[];
 }
 
 export const CHAPTERS: Chapter[] = [
   {
-    id: 'origin',
-    label: '01 · Origin',
-    meta: ['University of New Brunswick'],
-    title: 'Code and art, at the same time',
-    dot: 3,
-    scene: 'helix',
-    body: 'I did two degrees in parallel: a B.Sc. in Computer Science with co-op, and a B.A. in Media Arts and Culture. Algorithms, operating systems and graph theory on one side. Media and culture on the other.',
-    chips: ['B.Sc. CS · 2022', 'B.A. Media Arts · 2023'],
+    id: 'education',
+    label: 'Education',
+    meta: [],
+    title: 'Computer science and media arts, in Canada and Japan',
+    dot: 2,
+    scene: 'jelly',
+    depth: 30,
+    prop: 'coral',
+    items: [
+      {
+        name: 'M.Sc. Computer Science, human-centred computing',
+        note: 'Kyushu Institute of Technology, Japan',
+        text: 'My thesis made extra training images for datasets that are short on photos. I rebuilt each photo as a 3D scene in Blender and used diffusion models to render new views of it.',
+        link: { label: 'Thesis code', href: 'https://github.com/AlexanderWeismannn/Semantic-Data-Augmentation' },
+      },
+      {
+        name: 'B.Sc. Computer Science, co\u2011op',
+        note: 'University of New Brunswick',
+      },
+      {
+        name: 'B.A. Media Arts and Culture',
+        note: 'University of New Brunswick',
+      },
+    ],
+    details: [
+      { label: 'Languages', text: 'English and French. Learning German and Japanese.' },
+      { label: 'Courses', text: 'Stanford Machine Learning Specialization' },
+    ],
   },
   {
     id: 'research',
-    label: '02 · Research',
-    meta: ['Canadian Institute for Cybersecurity', '2021 – 2023'],
-    title: 'Finding threats and fake news in data',
-    dot: 4,
-    scene: 'wave',
+    label: 'Research',
+    meta: ['Canadian Institute for Cybersecurity'],
+    when: '2021–2023',
+    title: 'Finding threats and fake news with machine learning',
+    dot: 3,
+    scene: 'jelly',
+    depth: 200,
+    prop: 'school',
     bullets: [
-      'Built Python data pipelines over 100k+ records, from ingestion to evaluation.',
-      'Trained TensorFlow and PyTorch models that raised threat-detection accuracy by 15%.',
-      'Built BERT fake-news detectors and co-authored two IEEE papers, including TruthSeeker: 180,000+ labelled tweets.',
-      'Ran automated crawlers for dark-web monitoring.',
+      'Trained TensorFlow and PyTorch models that made threat detection {15%} more accurate.',
+      'Built data pipelines for over {100,000} records, and ran crawlers that watched the dark web.',
     ],
-  },
-  {
-    id: 'japan',
-    label: '03 · Japan',
-    meta: ['Kyushu Institute of Technology', '2023 – 2025'],
-    title: "A master's on the other side of the world",
-    dot: 0,
-    scene: 'enso',
-    body: 'M.Sc. in Computer Science, in human-centred computing. My thesis used generative AI to expand and diversify training datasets: semantic data augmentation.',
-    chips: ['English', 'French', 'German · learning', 'Japanese · learning'],
+    items: [
+      {
+        name: 'TruthSeeker: the largest social-media ground-truth dataset',
+        href: 'https://doi.org/10.1109/TCSS.2023.3322303',
+        note: 'IEEE Transactions on Computational Social Systems',
+        text: 'We collected and crowd-labelled over {180,000} tweets, then trained BERT models to tell real news from fake.',
+      },
+      {
+        name: 'Multimodal fake news analysis based on image-text similarity',
+        href: 'https://doi.org/10.1109/TCSS.2023.3244068',
+        note: 'IEEE Transactions on Computational Social Systems',
+        text: 'We measured how closely news photos match the articles they sit in. Fake stories matched their photos more closely than real ones.',
+      },
+    ],
   },
   {
     id: 'now',
-    label: '04 · Now',
-    meta: ['Postilize', '2025 – now'],
-    title: 'Keeping customer mail flowing',
-    dot: 1,
-    scene: 'flow',
-    bullets: [
-      'Led a six-part move of Microsoft 365 mail and calendar ingestion from polling to Graph webhook push.',
-      'Traced a production event-loop stall from logs and metrics, moved the work to a BullMQ worker, and cut peak web log volume 7×.',
-      'Built a self-healing sweep that restored ~700 enterprise mailboxes that had stopped syncing.',
-      'Shipped Adoption Analytics end to end, an ethical-wall subsystem with tamper-evident audit ledgers, and 40 resumable migrations.',
+    label: 'Postilize',
+    meta: ['Software engineer', 'Remote'],
+    when: 'Since 2025',
+    title: 'Mapping who knows whom',
+    dot: 2,
+    scene: 'jelly',
+    depth: 1500,
+    prop: 'cable',
+    body: "Postilize reads a company's email, calendars and CRM to show who knows whom. I work on all of it, from data ingestion to the React app.",
+    groups: [
+      {
+        title: 'Ingestion',
+        bullets: [
+          'Led our switch from polling to Microsoft Graph webhooks for every Microsoft customer.',
+          'Got {~700} quietly stalled mailboxes syncing again, and cut peak web-tier logs by {7×}.',
+        ],
+      },
+      {
+        title: 'Data and AI',
+        bullets: [
+          'Built the relationship-scoring pipelines, which run over millions of records.',
+          'Built LLM features, including tool-calling agents and the tests that grade them.',
+        ],
+      },
+      {
+        title: 'Integrations',
+        bullets: [
+          'Connected Dynamics, Salesforce, HubSpot and InterAction through one shared sync design.',
+          'Built ethical walls for law firms, with audit logs that show any tampering.',
+        ],
+      },
     ],
+    facts: ['Node.js', 'TypeScript', 'MongoDB', 'Redis', 'React', 'Azure'],
+  },
+  {
+    id: 'interfaces',
+    label: 'Interfaces',
+    meta: ['UI and UX'],
+    title: 'Interfaces people want to use',
+    dot: 1,
+    scene: 'jelly',
+    depth: 2200,
+    prop: 'nautilus',
+    body: 'I studied media arts alongside computer science, and I still do much of the design work on what I build.',
+    bullets: [
+      'The React dashboards at Postilize, for analytics, monitoring and admin.',
+      'The product interfaces for Otterfund and Adroit.',
+      'Generative art sketches in Processing and p5.js.',
+    ],
+    facts: ['React', 'Next.js', 'Tailwind CSS', 'shadcn/ui', 'three.js', 'Processing'],
   },
   {
     id: 'made',
-    label: '05 · Made',
-    meta: ['Side projects'],
-    title: 'Things I built because I wanted them',
-    dot: 5,
-    scene: 'screen',
-    video: '/videos/made.mp4',
+    label: 'Side projects',
+    meta: [],
+    title: 'Things I build on my own time',
+    dot: 3,
+    scene: 'jelly',
+    depth: 3000,
+    prop: 'sub',
     items: [
+      {
+        name: 'Adroit',
+        href: 'https://alexanderweismannn.github.io/adroit/',
+        note: 'Go · Bubble Tea · tmux',
+        text: 'A terminal app for running several coding agents at once. Each one gets its own branch and worktree, and you watch them all from one screen.',
+      },
       {
         name: 'Otterfund',
         href: 'https://otterfund.ai',
-        text: 'An AI budgeting app. I built its LLM advisor, which answers questions about your own spending, plus Plaid bank sync and Stripe billing.',
+        note: 'Next.js · Supabase · Plaid',
+        text: 'A budgeting app I co-built with a small team. It syncs bank accounts, tracks budgets and goals, and has an AI advisor.',
       },
       {
-        name: 'Adroit',
+        name: 'Also on GitHub',
         href: 'https://github.com/AlexanderWeismannn',
-        text: 'An open-source Go terminal app that runs several AI coding agents side by side, each in its own tmux session and git worktree.',
-      },
-      {
-        name: 'Also',
-        text: "A 3D Mandelbulb renderer, Conway's Game of Life, Blackjack in Rust and a Discord music bot.",
+        text: 'Smaller experiments, like a GPT built from scratch, neural style transfer and a webcam ASCII-art generator.',
       },
     ],
   },
 ];
 
 export const CONTACT = {
-  label: '06 · Contact',
-  title: 'Say hello',
-  dot: 2,
-  scene: 'gap' as SceneKind,
+  label: 'Contact',
+  title: 'Get in touch',
+  /** The contact scene fills the screen: jellyfish stream past, round the centred details. */
+  scene: 'swarm' as SceneKind,
+  depth: 4200,
+  dot: 1,
+  note: 'Open to backend, full-stack and AI engineering roles.',
   email: 'aweisman@unb.ca',
   links: [
     { name: 'GitHub', href: 'https://github.com/AlexanderWeismannn' },
-    { name: 'LinkedIn', href: 'https://linkedin.com/in/alexander-weismann' },
+    { name: 'LinkedIn', href: 'https://www.linkedin.com/in/alexander-weismann-740138229/' },
+    { name: 'Adroit', href: 'https://alexanderweismannn.github.io/adroit/' },
   ],
 };

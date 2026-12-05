@@ -1,14 +1,14 @@
 import type { Metadata, Viewport } from 'next';
-import { Atkinson_Hyperlegible, Bricolage_Grotesque, JetBrains_Mono } from 'next/font/google';
+import { Bricolage_Grotesque, Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 
 const display = Bricolage_Grotesque({ subsets: ['latin'], weight: ['500', '700'], variable: '--font-display' });
-const body = Atkinson_Hyperlegible({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-body' });
-const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono' });
+const body = Geist({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-body' });
+const mono = Geist_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
   title: 'Alexander Weismann',
-  description: 'Full-stack software engineer. Finish the board to come in.',
+  description: 'Full-stack software engineer. Blocky sea life, printed live as a riso halftone.',
 };
 
 export const viewport: Viewport = {

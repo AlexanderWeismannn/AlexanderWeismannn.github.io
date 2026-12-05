@@ -1,53 +1,38 @@
 /**
- * Site palette. Edit BASE (the soft pastels) or VIBRANCE (0 = pastel, 1 = saturated);
- * everything else derives from them.
+ * Site palette: ocean blues, darkest to lightest.
+ * The blocks and the card shadows (--c0 … --c5) use these.
  */
-export const BASE = ['#F6C6D0', '#FBD9B9', '#FFF1B8', '#C9E9D2', '#BFDDF2', '#D9CCF2'] as const;
-export const BASE_NAMES = ['Blush', 'Peach', 'Butter', 'Mint', 'Sky', 'Lilac'] as const;
-export const VIBRANCE = 0.85;
+export const BLUES = {
+  navy: '#22398F',
+  deep: '#2F55CC',
+  lagoon: '#3A9FC0',
+  mid: '#5E8DE8',
+  light: '#9DC2F4',
+  pale: '#C4DCF9',
+} as const;
 
 export const PAPER = '#FFFFFF';
 export const INK = '#2E2950';
 
-function rgb(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-}
-
-/** Darken and saturate a colour in HSL space. */
-export function boost(hex: string, v: number): string {
-  const [r, g, b] = rgb(hex);
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const d = max - min;
-  let h = 0;
-  let s = 0;
-  let l = (max + min) / 2;
-  if (d) {
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    h /= 6;
-  }
-  l -= v * 0.17;
-  s = Math.min(1, s + v * 0.2);
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const f = (t: number) => {
-    t = (t + 1) % 1;
-    if (t < 1 / 6) return p + (q - p) * 6 * t;
-    if (t < 1 / 2) return q;
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-    return p;
-  };
-  const to = (x: number) =>
-    Math.round(Math.max(0, Math.min(1, x)) * 255)
-      .toString(16)
-      .padStart(2, '0');
-  return ('#' + to(f(h + 1 / 3)) + to(f(h)) + to(f(h - 1 / 3))).toUpperCase();
-}
-
-/** The six block colours actually used by the scene and the CSS. */
-export const HEX: string[] = BASE.map((h) => boost(h, VIBRANCE));
+/** The six block colours in order (navy, deep, lagoon, mid, light, pale), as used by the CSS. */
+export const HEX: string[] = Object.values(BLUES);
 
 /** CSS custom properties (--c0 … --c5) for the page wrapper. */
 export const cssVars: Record<string, string> = Object.fromEntries(HEX.map((h, i) => [`--c${i}`, h]));
+
+/**
+ * The water behind the story, from the surface (0) to the abyss (1).
+ * `at` is the darkness (see darkAt in depth.ts) where each colour is reached.
+ */
+export const WATER: { at: number; hex: string }[] = [
+  { at: 0, hex: '#FFFFFF' },
+  { at: 0.18, hex: '#E6F2FB' },
+  { at: 0.38, hex: '#A9D2EC' },
+  { at: 0.55, hex: '#3C78B4' },
+  { at: 0.7, hex: '#163C70' },
+  { at: 0.85, hex: '#0A1A3A' },
+  { at: 1, hex: '#02050C' },
+];
+
+/** Bioluminescent inks for the deep print: light blues glow aqua, dark blues glow violet. */
+export const GLOW = { aqua: '#45F0FF', violet: '#8E7BFF', core: '#E8FFFF' } as const;

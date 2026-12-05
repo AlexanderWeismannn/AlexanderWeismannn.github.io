@@ -1,5 +1,12 @@
-/** Block shader: a sky-lit pastel gradient. Lighting is faked, so it costs almost nothing per block. */
+import { WATER } from './palette';
+
+/**
+ * Block shader: a sky-lit pastel gradient. Lighting is faked, so it costs almost nothing per block.
+ * Alpha carries each block's glow (aGlow: photophores, lures), which the deep print lights up.
+ */
 export const BLOCK_VS = /* glsl */ `
+attribute float aGlow;
+varying float vGlow;
 varying vec3 vN;
 varying vec3 vLocal;
 varying vec3 vWorld;
@@ -16,6 +23,7 @@ void main() {
   #else
     vColor = vec3(1.0);
   #endif
+  vGlow = aGlow;
   vec4 w = modelMatrix * p;
   vWorld = w.xyz;
   vN = normalize(mat3(modelMatrix) * n);
@@ -28,6 +36,7 @@ uniform vec3 uShadowTint;
 uniform vec3 uFogColor;
 uniform float uFogNear;
 uniform float uFogFar;
+varying float vGlow;
 varying vec3 vN;
 varying vec3 vLocal;
 varying vec3 vWorld;
@@ -55,7 +64,7 @@ void main() {
 
   float fog = smoothstep(uFogNear, uFogFar, length(cameraPosition - vWorld));
   col = mix(col, uFogColor, fog);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, vGlow * (1.0 - fog));
 }`;
 
 export const QUAD_VS = /* glsl */ `
@@ -65,19 +74,105 @@ void main() {
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }`;
 
+const NOISE = /* glsl */ `
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int k = 0; k < 5; k++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; }
+  return v;
+}`;
+
 /**
- * Riso halftone print pass: one rotated dot screen per ink channel (15°, 75°, 45°),
- * with the green channel slightly off register. Bare paper stays clean.
- * uMis scales the misregistration: 1 at rest, higher while sections morph (ink separation).
+ * Scene → pigment density (rgb) and amount (a), averaged down to quarter resolution.
+ * Near the surface the amount is the ink coverage (for the wash); in the deep it is the light
+ * the blocks give off (for the glow halo), led by the glow channel.
+ */
+export const PIGMENT_FS = /* glsl */ `
+uniform sampler2D tScene;
+uniform vec2 uTexel;
+uniform vec3 uPaper;
+uniform float uDeep;
+varying vec2 vUv;
+vec4 pig(vec2 uv) {
+  vec4 c = texture2D(tScene, uv);
+  vec3 d = clamp((uPaper - c.rgb) / max(uPaper, vec3(0.001)), 0.0, 1.0);
+  float cov = max(d.r, max(d.g, d.b));
+  return vec4(d, mix(cov, max(cov * 0.4, c.a), uDeep));
+}
+void main() {
+  vec2 o = uTexel * 0.5;
+  gl_FragColor = 0.25 * (pig(vUv + vec2(-o.x, -o.y)) + pig(vUv + vec2(o.x, -o.y)) + pig(vUv + vec2(-o.x, o.y)) + pig(vUv + vec2(o.x, o.y)));
+}`;
+
+/** Separable 9-tap blur; uDir is the step in UV. */
+export const BLUR_FS = /* glsl */ `
+uniform sampler2D tMap;
+uniform vec2 uDir;
+varying vec2 vUv;
+void main() {
+  vec4 s = texture2D(tMap, vUv) * 0.2270;
+  s += (texture2D(tMap, vUv + uDir * 1.385) + texture2D(tMap, vUv - uDir * 1.385)) * 0.3162;
+  s += (texture2D(tMap, vUv + uDir * 3.231) + texture2D(tMap, vUv - uDir * 3.231)) * 0.0703;
+  gl_FragColor = s;
+}`;
+
+/**
+ * Print pass. Three layers on the paper, in order:
+ * 1. Tide: watercolour washes laid across the page, each with a dried hard edge and granulated pigment.
+ *    The lines live in page space and rise at TIDE_PARALLAX of the scroll speed, so the reader sinks
+ *    through them. A line fades in at the bottom of the screen and out at the top, so the stack keeps
+ *    the same depth however far the page scrolls.
+ * 2. Wash: the blurred scene (tWash) as an irregular wet shape round the blocks, pigment pooled at its
+ *    dried edge (uEdge).
+ * 3. Riso halftone on top: one rotated dot screen per ink channel (15°, 75°, 45°), green off register.
+ *    uMis scales the misregistration: 1 at rest, higher while sections morph (ink separation).
+ * The dive (uDark, 0 surface → 1 abyss) tints the paper with the water colour (uWater stops), and
+ * with depth the print turns from ink on paper into light in the dark: the blocks glow in two
+ * fluorescent inks with a halo, and glowing blocks (scene alpha) burn in a white core screen.
  */
 export const HALFTONE_FS = /* glsl */ `
 uniform sampler2D tScene;
+uniform sampler2D tWash;
 uniform vec2 uRes;
 uniform float uDpr;
 uniform float uCell;
 uniform float uMis;
 uniform vec3 uPaper;
+uniform float uTime;
+uniform float uWash;
+uniform float uEdge;
+uniform float uScroll;
+uniform float uTide;
+uniform float uGrain;
+uniform vec3 uTideA;
+uniform vec3 uTideB;
+uniform float uDark;
+uniform vec3 uWater[${WATER.length}];
+uniform float uWaterAt[${WATER.length}];
+uniform vec3 uGlowA;
+uniform vec3 uGlowB;
+uniform vec3 uGlowCore;
 varying vec2 vUv;
+${NOISE}
+
+vec3 waterAt(float d) {
+  vec3 col = uWater[${WATER.length - 1}];
+  for (int k = 1; k < ${WATER.length}; k++) {
+    if (d <= uWaterAt[k]) {
+      col = mix(uWater[k - 1], uWater[k], clamp((d - uWaterAt[k - 1]) / (uWaterAt[k] - uWaterAt[k - 1]), 0.0, 1.0));
+      break;
+    }
+  }
+  return col;
+}
+
+const float TIDE_GAP = 0.26;      // space between lines, in screen heights
+const float TIDE_PARALLAX = 0.45; // lines move at this share of the scroll speed
 
 float dotScreen(vec2 fc, float ang, float cell, float cov) {
   float s = sin(ang), c = cos(ang);
@@ -87,51 +182,80 @@ float dotScreen(vec2 fc, float ang, float cell, float cov) {
 }
 
 void main() {
-  vec3 col = texture2D(tScene, vUv).rgb;
   vec2 fc = gl_FragCoord.xy / uDpr;
+  float aspect = uRes.x / uRes.y;
+  // Light comes from above: the top of the screen is a little shallower than the bottom.
+  vec3 water = waterAt(clamp(uDark + 0.1 * (0.5 - vUv.y), 0.0, 1.0));
+  float deep = smoothstep(0.4, 0.78, uDark); // 0 = ink on paper, 1 = light in the dark
+  float tide = uTide * (1.0 - smoothstep(0.3, 0.7, uDark)); // no sunlit washes below the twilight
+  float washAmt = uWash * (1.0 - deep);
+  vec3 paint = vec3(1.0);
+  float gran = noise(fc * 0.55) * 0.55 + fbm(fc * 0.06) * 0.45; // pigment settling in the paper tooth
+
+  if (tide > 0.0) {
+    paint *= 1.0 - 0.025 * uGrain * (fbm(fc * 0.3) - 0.5);
+    float rise = uScroll * TIDE_PARALLAX;
+    float first = floor((rise - 0.1) / TIDE_GAP);
+    for (int k = 0; k < 6; k++) {
+      float id = first + float(k);
+      float base = id * TIDE_GAP - rise + 0.1; // screen height of this line, 0 bottom … 1 top
+      float line = base + 0.07 * (fbm(vec2(vUv.x * aspect * 1.6 + id * 11.0 + uTime * 0.012, id * 3.0)) - 0.5);
+      float fade = smoothstep(-0.12, 0.08, base) * (1.0 - smoothstep(0.7, 0.92, base));
+      float below = smoothstep(line + 0.003, line - 0.003, vUv.y);
+      float rim = exp(-(line - vUv.y) * 55.0) * below;
+      float p = (below * 0.13 + rim * 0.22) * fade;
+      p *= mix(1.0, 0.45 + 1.1 * gran, uGrain);
+      float tone = 0.5 + 0.5 * sin(id * 2.1);
+      paint *= mix(vec3(1.0), mix(uTideA, uTideB, tone), clamp(p * tide, 0.0, 1.0));
+    }
+  }
+
+  vec4 w = texture2D(tWash, vUv);
+  if (washAmt > 0.0) {
+    vec2 q = vUv * vec2(aspect, 1.0);
+    vec2 warp = (vec2(fbm(q * 3.0 + uTime * 0.03), fbm(q * 3.0 + 7.3 - uTime * 0.03)) - 0.5) * 0.03;
+    w = texture2D(tWash, vUv + warp);
+    vec3 hue = w.rgb / max(w.a, 0.001);
+    const float th = 0.07; // coverage where the wet shape starts
+    float wet = smoothstep(th, th + 0.015, w.a + (fbm(q * 11.0) - 0.5) * 0.06);
+    float inner = smoothstep(th, th + 0.4, w.a);
+    float dens = wet * (0.22 + 0.32 * inner) + uEdge * wet * (1.0 - inner) * 0.85;
+    dens *= mix(1.0, 0.5 + gran, uGrain);
+    paint *= vec3(1.0) - hue * clamp(dens * washAmt, 0.0, 1.0);
+  }
+
   // Green sits slightly off register; uMis > 1 pulls the inks apart during transitions.
   vec2 px = uDpr / uRes;
   vec2 off = vec2(1.5, -1.0) * uMis * px;
   vec2 offR = vec2(-0.8, 0.6) * (uMis - 1.0) * px;
-  vec3 src = vec3(texture2D(tScene, vUv + offR).r, texture2D(tScene, vUv + off).g, col.b);
+  vec4 here = texture2D(tScene, vUv);
+  vec3 src = vec3(texture2D(tScene, vUv + offR).r, texture2D(tScene, vUv + off).g, here.b);
   vec3 cov = (uPaper - src) / max(uPaper, vec3(0.001));
-  vec3 dots = vec3(
-    dotScreen(fc, 0.2618, uCell, cov.r),
-    dotScreen(fc, 1.3090, uCell, cov.g),
-    dotScreen(fc, 0.7854, uCell, cov.b));
-  vec3 ht = uPaper * (vec3(1.0) - dots);
-  gl_FragColor = vec4(mix(ht, src, 0.15), 1.0);
-}`;
-
-
-/**
- * The developed video plane: the clip mapped onto the palette ramp (see RAMP in scenes.ts),
- * so footage prints in the site's inks. The halftone pass then screens it like everything else.
- */
-export const SCREEN_VS = /* glsl */ `
-uniform vec4 uUv;
-varying vec2 vUv;
-void main() {
-  vUv = uv * uUv.xy + uUv.zw;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}`;
-
-export const SCREEN_FS = /* glsl */ `
-uniform sampler2D tMap;
-uniform float uOpacity;
-uniform vec3 uRamp[5];
-uniform float uStops[5];
-varying vec2 vUv;
-void main() {
-  vec3 c = texture2D(tMap, vUv).rgb;
-  float l = dot(c, vec3(0.299, 0.587, 0.114));
-  vec3 col = uRamp[4];
-  for (int k = 1; k < 5; k++) {
-    if (l <= uStops[k]) {
-      float f = clamp((l - uStops[k - 1]) / (uStops[k] - uStops[k - 1]), 0.0, 1.0);
-      col = mix(uRamp[k - 1], uRamp[k], f);
-      break;
-    }
+  vec3 surface = vec3(0.0);
+  if (deep < 1.0) {
+    vec3 dots = vec3(
+      dotScreen(fc, 0.2618, uCell, cov.r),
+      dotScreen(fc, 1.3090, uCell, cov.g),
+      dotScreen(fc, 0.7854, uCell, cov.b));
+    vec3 ht = uPaper * (vec3(1.0) - dots);
+    surface = water * paint * mix(ht, src, 0.15);
   }
-  gl_FragColor = vec4(col, uOpacity);
+  vec3 lit = water;
+  if (deep > 0.0) {
+    // Dark blues glow violet, light blues aqua. The glow follows where a block is more than how it
+    // is shaded, so dark side faces and bevels do not burn out as bright seams.
+    float amount = max(cov.r, max(cov.g, cov.b));
+    float bright = clamp(smoothstep(0.04, 0.3, amount) * 0.34 + amount * 0.12 + here.a, 0.0, 1.0);
+    vec3 ink = mix(uGlowA, uGlowB, clamp((cov.g - 0.4) * 2.5, 0.0, 1.0));
+    float dA = dotScreen(fc, 0.7854, uCell, bright);
+    float dB = dotScreen(fc + off / px * 0.5, 0.2618, uCell, bright * 0.55);
+    float dCore = dotScreen(fc, 1.3090, uCell * 0.8, here.a * 0.6);
+    vec3 haloInk = mix(uGlowA, uGlowB, 0.35);
+    lit += ink * dA * (0.35 + 0.65 * bright);
+    lit += uGlowB * dB * 0.35;
+    lit += mix(ink, uGlowCore, here.a) * dCore * 0.7; // glowing blocks burn toward white
+    lit += ink * bright * 0.12;
+    lit += haloInk * w.a * 0.7;
+  }
+  gl_FragColor = vec4(mix(surface, lit, deep), 1.0);
 }`;
